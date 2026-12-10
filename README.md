@@ -56,9 +56,3 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 | `evaluate.py` | Measures how often the bot wins |
 | `index.html` | The web page |
 | `weights.bin` | The trained bot (1.3 MB) |
-
-## What I might try next
-
-- **Bigger patterns.** Looking at 6 tiles at a time instead of 4 is known to play much better, but the bot would grow from 1.3 MB to around 270 MB. Fine on my machine, too big for a web page.
-- **Making two-moves-ahead fast enough for the browser**, so the page plays at the 99.8% level.
-- **Chasing the 16384 tile.**
