@@ -133,6 +133,41 @@ def best_move(W, b):
 
 
 @njit(cache=True)
+def expect(W, a, depth):
+    """Expectimax value of afterstate a: average over tile spawns (2: 90%, 4: 10%) of the best
+    reply, looking `depth` moves ahead. depth 0 = the network's estimate. Game over scores 0."""
+    if depth == 0:
+        return value(W, a)
+    total, empty = 0.0, 0
+    for i in range(16):
+        if a >> (4 * i) & 15 == 0:
+            empty += 1
+            for tile, p in ((1, 0.9), (2, 0.1)):
+                b = a | tile << (4 * i)
+                best = 0.0
+                for d in range(4):
+                    a2, s = move(b, d)
+                    if a2 != b:
+                        best = max(best, s + expect(W, a2, depth - 1))
+                total += p * best
+    return total / empty if empty else value(W, a)
+
+
+@njit(cache=True)
+def search_move(W, b, depth):
+    """Like best_move, but scores each afterstate with expectimax `depth` moves deep. Returns (dir, afterstate, points)."""
+    best_d, best_a, best_s, best_v = -1, b, 0, -1e300
+    for d in range(4):
+        a, s = move(b, d)
+        if a == b:
+            continue
+        v = s + expect(W, a, depth)
+        if v > best_v:
+            best_d, best_a, best_s, best_v = d, a, s, v
+    return best_d, best_a, best_s
+
+
+@njit(cache=True)
 def max_tile(b):
     m = 0
     for i in range(16):

@@ -74,7 +74,8 @@ def play(d):
     return True
 
 def bot_dir():
-    return game.best_move(W, b)[0]
+    # ponytail: 1-move lookahead (~99% reach 2048, ~10-30 ms/move); depth 2 hits 100% but takes ~1 s/move in-browser
+    return game.search_move(W, b, 1)[0]
 
 def state():
     return game.cells(b), score, all(game.move(b, d)[0] == b for d in range(4))
