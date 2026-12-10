@@ -3,3 +3,4 @@ train.log
 __pycache__/
 *.tc
 weights6*.bin
+*.log

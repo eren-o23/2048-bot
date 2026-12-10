@@ -44,4 +44,39 @@ s2 = total()
 game.update_tc(W, Etc, Atc, b, 1.0, 0.5)
 assert abs(total() - s2) < 0.5 * abs(s1)                    # errors flip-flopped -> steps shrink
 
+# 6-cell network: every pattern index stays inside the weight array, even on a full board of 32768s
+try:
+    import numpy as np
+    W6 = np.zeros(game.NWEIGHTS6, np.float32)
+    full = game.board([15] * 16)
+    assert all(0 <= game.windex(W6, full, f) < game.NWEIGHTS6 for f in range(game.NFEAT6))
+    assert game.nfeat(W6) == game.NFEAT6 and game.nfeat(np.zeros(game.NWEIGHTS, np.float32)) == game.NFEAT
+except ImportError:
+    pass  # plain python3: a 67M-entry list is too slow to build
+
+# two stages: boards with an 8192 tile use (and train) the second half of the weights
+try:
+    import numpy as np
+    W2 = np.zeros(2 * game.NWEIGHTS, np.float32)
+except ImportError:
+    W2 = [0.0] * (2 * game.NWEIGHTS)
+early, late = B([[1, 0, 0, 0], E, E, E]), B([[13, 0, 0, 0], E, E, E])
+assert game.stage_offset(W2, early) == 0 and game.stage_offset(W2, late) == game.NWEIGHTS
+game.update(W2, late, 1.0)
+assert sum(W2[:game.NWEIGHTS]) == 0 and sum(W2[game.NWEIGHTS:]) == game.NFEAT
+
+# a memo shared across the four moves gives exactly the ratings of separate searches
+from array import array
+Wt = array('f'); Wt.frombytes(open('weights.bin', 'rb').read())
+try:
+    Wt = np.frombuffer(Wt, np.float32)
+except NameError:
+    pass
+pos = B([[1, 2, 3, 4], [0, 1, 0, 2], [0, 0, 1, 0], [5, 0, 0, 0]])
+shared = game.rate_moves(Wt, pos, 16, [0.0] * 4 if isinstance(Wt, array) else np.zeros(4))
+for d in range(4):
+    a, s = game.move(pos, d)
+    alone = -1e300 if a == pos else s + game._expect(Wt, a, 2, 1, game.new_memo())
+    assert abs(shared[d] - alone) < 1e-6 * max(1.0, abs(alone)), (d, shared[d], alone)
+
 print('ok')
