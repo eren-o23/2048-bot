@@ -41,4 +41,47 @@ function spawn(b) {
   return b;
 }
 
-if (typeof module !== 'undefined') module.exports = { move, spawn };
+// N-tuple network: 5 base 4-tuples, each used in all 8 board symmetries with shared weights.
+// ponytail: 4-tuples keep weights at 1.3 MB for the web; 6-tuples play far better but weigh ~270 MB.
+const BASE = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 4, 5], [1, 2, 5, 6], [5, 6, 9, 10]];
+const SYMS = [];
+for (let m = 0; m < 2; m++) for (let r = 0; r < 4; r++) SYMS.push(p => {
+  let y = p >> 2, x = p & 3;
+  if (m) x = 3 - x;
+  for (let i = 0; i < r; i++) [y, x] = [x, 3 - y];
+  return y * 4 + x;
+});
+const FEAT_CELLS = [], FEAT_OFF = [];
+BASE.forEach((cells, t) => SYMS.forEach(f => { FEAT_CELLS.push(cells.map(f)); FEAT_OFF.push(t * 65536); }));
+const NFEAT = FEAT_CELLS.length;
+const W = new Float32Array(BASE.length * 65536);
+
+function value(b) {
+  let v = 0;
+  for (let i = 0; i < NFEAT; i++) {
+    const c = FEAT_CELLS[i];
+    v += W[FEAT_OFF[i] + (b[c[0]] | b[c[1]] << 4 | b[c[2]] << 8 | b[c[3]] << 12)];
+  }
+  return v;
+}
+
+function update(b, delta) {
+  for (let i = 0; i < NFEAT; i++) {
+    const c = FEAT_CELLS[i];
+    W[FEAT_OFF[i] + (b[c[0]] | b[c[1]] << 4 | b[c[2]] << 8 | b[c[3]] << 12)] += delta;
+  }
+}
+
+// Greedy over afterstates: argmax of reward + V(afterstate). Returns {dir, board, score} or null.
+function bestMove(b) {
+  let best = null, bestV = -Infinity;
+  for (let d = 0; d < 4; d++) {
+    const m = move(b, d);
+    if (!m) continue;
+    const v = m.score + value(m.board);
+    if (v > bestV) { bestV = v; best = { dir: d, board: m.board, score: m.score }; }
+  }
+  return best;
+}
+
+if (typeof module !== 'undefined') module.exports = { move, spawn, value, update, bestMove, W, NFEAT };
