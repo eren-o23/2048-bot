@@ -28,4 +28,20 @@ assert game.move(b, 0)[0] == b
 c = game.cells(game.spawn(0))
 assert sum(1 for x in c if x) == 1 and max(c) in (1, 2)
 
+# temporal coherence: full step while errors agree, zero step once they cancel out
+try:
+    import numpy as np
+    zeros = lambda: np.zeros(game.NWEIGHTS, np.float32)
+except ImportError:
+    zeros = lambda: [0.0] * game.NWEIGHTS
+W, Etc, Atc, b = zeros(), zeros(), zeros(), B([[1, 0, 0, 0], E, E, E])
+total = lambda: float(sum(W))
+game.update_tc(W, Etc, Atc, b, 1.0, 0.5)
+s1 = total()
+assert abs(s1 - 0.5 * game.NFEAT) < 1e-3                    # first step: rate 1 for every pattern
+game.update_tc(W, Etc, Atc, b, -1.0, 0.5)
+s2 = total()
+game.update_tc(W, Etc, Atc, b, 1.0, 0.5)
+assert abs(total() - s2) < 0.5 * abs(s1)                    # errors flip-flopped -> steps shrink
+
 print('ok')

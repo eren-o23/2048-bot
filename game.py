@@ -119,6 +119,20 @@ def update(W, b, delta):
 
 
 @njit(cache=True)
+def update_tc(W, E, A, b, delta, alpha):
+    """Temporal coherence (Beal & Smith): each weight's step is scaled by |E|/A, its error sum over its
+    absolute error sum. Weights whose errors keep agreeing move fast; ones that flip-flop slow down."""
+    for f in range(NFEAT):
+        idx = 0
+        for j in range(4):
+            idx |= (b >> FEAT_SHIFT[f * 4 + j] & 15) << (4 * j)
+        i = FEAT_OFF[f] + idx
+        W[i] += alpha * (abs(E[i]) / A[i] if A[i] > 0 else 1.0) * delta
+        E[i] += delta
+        A[i] += abs(delta)
+
+
+@njit(cache=True)
 def best_move(W, b):
     """Greedy over afterstates: argmax of points + V(afterstate). Returns (dir, afterstate, points); dir -1 = game over."""
     best_d, best_a, best_s, best_v = -1, b, 0, -1e300
@@ -132,10 +146,11 @@ def best_move(W, b):
     return best_d, best_a, best_s
 
 
-@njit(cache=True)
-def expect(W, a, depth):
+@njit  # no cache: Numba can't reload recursive functions from its cache
+def _expect(W, a, depth, light):
     """Expectimax value of afterstate a: average over tile spawns (2: 90%, 4: 10%) of the best
-    reply, looking `depth` moves ahead. depth 0 = the network's estimate. Game over scores 0."""
+    reply, looking `depth` moves ahead. depth 0 = the network's estimate. Game over scores 0.
+    light: 0 = full search, 1 = full here but only 2-tiles below, 2 = only 2-tiles here and below."""
     if depth == 0:
         return value(W, a)
     total, empty = 0.0, 0
@@ -143,17 +158,26 @@ def expect(W, a, depth):
         if a >> (4 * i) & 15 == 0:
             empty += 1
             for tile, p in ((1, 0.9), (2, 0.1)):
+                if light == 2:
+                    if tile == 2:
+                        continue
+                    p = 1.0
                 b = a | tile << (4 * i)
                 best = 0.0
                 for d in range(4):
                     a2, s = move(b, d)
                     if a2 != b:
-                        best = max(best, s + expect(W, a2, depth - 1))
+                        best = max(best, s + _expect(W, a2, depth - 1, 2 if light else 0))
                 total += p * best
     return total / empty if empty else value(W, a)
 
 
-@njit(cache=True)
+@njit
+def expect(W, a, depth):
+    return _expect(W, a, depth, 0)
+
+
+@njit
 def search_move(W, b, depth):
     """Like best_move, but scores each afterstate with expectimax `depth` moves deep. Returns (dir, afterstate, points)."""
     best_d, best_a, best_s, best_v = -1, b, 0, -1e300
@@ -168,6 +192,27 @@ def search_move(W, b, depth):
 
 
 @njit(cache=True)
+def empties(b):
+    n = 0
+    for i in range(16):
+        if b >> (4 * i) & 15 == 0:
+            n += 1
+    return n
+
+
+@njit
+def rate_moves(W, b, k, out):
+    """Fills out[d] with points + expectimax value of each direction (-1e300 if the move does nothing).
+    Adaptive depth: 2 moves ahead (2-tiles only at the second level) when b has <= k empty cells, else 1.
+    k = -1 is always 1 move ahead."""
+    depth, light = (2, 1) if empties(b) <= k else (1, 0)
+    for d in range(4):
+        a, s = move(b, d)
+        out[d] = -1e300 if a == b else s + _expect(W, a, depth, light)
+    return out
+
+
+@njit(cache=True)
 def max_tile(b):
     m = 0
     for i in range(16):
@@ -176,8 +221,17 @@ def max_tile(b):
 
 
 @njit(cache=True)
-def train_games(W, n, alpha):
+def learn(W, E, A, b, delta, alpha, tc):
+    if tc:
+        update_tc(W, E, A, b, delta, alpha)
+    else:
+        update(W, b, alpha * delta)
+
+
+@njit(cache=True)
+def train_games(W, n, alpha, E, A, tc):
     """TD(0) on afterstates (Szubert & Jaskowski 2014). Plays n games, learning as it goes.
+    tc=True uses temporal coherence with accumulators E, A (same size as W); otherwise E, A are unused.
     Returns (total score, games reaching 2048, best tile exponent)."""
     total, wins, top = 0, 0, 0
     for _ in range(n):
@@ -186,10 +240,10 @@ def train_games(W, n, alpha):
             d, a, s = best_move(W, b)
             if d < 0:
                 if prev:
-                    update(W, prev, -alpha * value(W, prev))
+                    learn(W, E, A, prev, -value(W, prev), alpha, tc)
                 break
             if prev:
-                update(W, prev, alpha * (s + value(W, a) - value(W, prev)))
+                learn(W, E, A, prev, s + value(W, a) - value(W, prev), alpha, tc)
             prev, score = a, score + s
             b = spawn(a)
         t = max_tile(b)

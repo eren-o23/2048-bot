@@ -1,3 +1,5 @@
 train.log
 .venv/
 __pycache__/
+*.tc
+weights6*.bin
