@@ -27,7 +27,7 @@ Training resumes from `weights.bin` if it exists and saves every 1,000 games.
 - **Network:** 5 base 4-cell tuples (outer row, inner row, three 2×2 squares), each applied in all 8 board symmetries with shared weights. 5 × 16⁴ float32 = 1.3 MB.
 - **Play:** greedy during training (pick the move that maximises reward + V(afterstate)). When playing for real, expectimax looks 1–2 moves ahead, averaging over where the next tile can spawn and using the network to score the boards at the end of the search. The web page uses 1 move.
 - **Learning:** V(prev afterstate) += α · (r + V(next afterstate) − V(prev afterstate)), and toward 0 at game over.
-- **One codebase, two speeds:** `game.py` uses Numba's `@njit` when it's installed, and otherwise runs as plain Python. Plain Python is the path the browser uses: about 0.1 ms per bot move.
+- **One codebase, two speeds:** `game.py` uses Numba's `@njit` when it's installed, and otherwise runs as plain Python. Plain Python is the path the browser uses (speeds in the table below).
 
 ## Results
 
