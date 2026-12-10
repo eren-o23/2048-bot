@@ -54,13 +54,13 @@ try:
 except ImportError:
     pass  # plain python3: a 67M-entry list is too slow to build
 
-# two stages: boards with an 8192 tile use (and train) the second half of the weights
+# two stages: boards with a 16384 tile use (and train) the second half of the weights
 try:
     import numpy as np
     W2 = np.zeros(2 * game.NWEIGHTS, np.float32)
 except ImportError:
     W2 = [0.0] * (2 * game.NWEIGHTS)
-early, late = B([[1, 0, 0, 0], E, E, E]), B([[13, 0, 0, 0], E, E, E])
+early, late = B([[1, 0, 0, 0], E, E, E]), B([[game.STAGE_TILE, 0, 0, 0], E, E, E])
 assert game.stage_offset(W2, early) == 0 and game.stage_offset(W2, late) == game.NWEIGHTS
 game.update(W2, late, 1.0)
 assert sum(W2[:game.NWEIGHTS]) == 0 and sum(W2[game.NWEIGHTS:]) == game.NFEAT

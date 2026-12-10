@@ -120,7 +120,7 @@ def spawn(b):
 # Which network W is comes from its size: a multiple of NWEIGHTS (4-cell patterns) or of NWEIGHTS6
 # (6-cell patterns). Twice that size = two stages: the second set of weights takes over once the board
 # holds a tile of 2**STAGE_TILE or more, so late-game boards get their own evaluation.
-STAGE_TILE = 13  # 8192
+STAGE_TILE = 14  # 16384: where the 6-cell bot's games end
 
 
 @njit(cache=True)
