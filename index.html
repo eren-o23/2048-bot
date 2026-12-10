@@ -39,71 +39,107 @@
     <div class="stats" aria-live="polite">Score <b id="score">0</b></div>
   </header>
   <div class="controls">
-    <button id="new">New game</button>
+    <button id="new" disabled>New game</button>
     <button id="bot" disabled>Watch bot</button>
     <label>Speed <input id="speed" type="range" min="0" max="500" value="350"></label>
   </div>
   <div class="board" id="board" role="grid" aria-label="2048 board">
     <div class="over" id="over" aria-live="assertive">Game over</div>
   </div>
-  <p class="status" id="status">Arrow keys or swipe to play.</p>
+  <p class="status" id="status" aria-live="polite">Loading…</p>
 </main>
-<script src="game.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
 <script>
+  // Game and bot run in Python (game.py) via Pyodide; this script only draws and handles input.
+  const GLUE = `
+import game
+from array import array
+try:
+    W = array('f')
+    W.frombytes(open('weights.bin', 'rb').read())
+except OSError:
+    W = None
+b = score = 0
+
+def new_game():
+    global b, score
+    b, score = game.spawn(game.spawn(0)), 0
+
+def play(d):
+    global b, score
+    a, s = game.move(b, d)
+    if a == b:
+        return False
+    b, score = game.spawn(a), score + s
+    return True
+
+def bot_dir():
+    return game.best_move(W, b)[0]
+
+def state():
+    return game.cells(b), score, all(game.move(b, d)[0] == b for d in range(4))
+`;
   const $ = id => document.getElementById(id);
   const cells = Array.from({ length: 16 }, () => $('board').insertBefore(document.createElement('div'), $('over')));
   cells.forEach(c => c.className = 'cell');
-  let b, score, timer = null;
+  let py, timer = null;
 
   // Tile colour walks from cool teal (small) to hot orange/red (big).
   const colour = e => `hsl(${190 - e * 17} ${55 + e * 3}% ${Math.min(30 + e * 4, 62)}%)`;
 
   function render() {
-    b.forEach((e, i) => {
-      const v = e ? 1 << e : '';
+    const p = py.state(), [tiles, score, over] = p.toJs();
+    p.destroy();
+    tiles.forEach((e, i) => {
+      const v = e ? 2 ** e : '';
       cells[i].textContent = v;
       cells[i].style.background = e ? colour(e) : '';
       cells[i].style.fontSize = `${String(v).length > 3 ? 1.3 : 1.8}rem`;
     });
     $('score').textContent = score;
-    $('over').classList.toggle('show', [0, 1, 2, 3].every(d => !move(b, d)));
+    $('over').classList.toggle('show', over);
   }
 
-  function play(d) {
-    const m = move(b, d);
-    if (!m) return false;
-    b = spawn(m.board); score += m.score; render();
-    return true;
-  }
-
-  function newGame() { stopBot(); b = spawn(spawn(new Uint8Array(16))); score = 0; render(); }
-
+  const play = d => py.play(d) && render();
+  function newGame() { stopBot(); py.new_game(); render(); }
   function stopBot() { clearTimeout(timer); timer = null; $('bot').textContent = 'Watch bot'; }
   function botStep() {
-    const m = bestMove(b);
-    if (!m) return stopBot();
-    play(m.dir);
+    const d = py.bot_dir();
+    if (d < 0) return stopBot();
+    play(d);
     timer = setTimeout(botStep, 500 - $('speed').value);
   }
-  $('bot').onclick = () => timer ? stopBot() : ($('bot').textContent = 'Stop bot', botStep());
-  $('new').onclick = newGame;
 
-  const KEYS = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, a: 0, d: 1, w: 2, s: 3 };
-  addEventListener('keydown', e => {
-    if (e.key in KEYS && !timer) { e.preventDefault(); play(KEYS[e.key]); }
-  });
-  let touch;
-  $('board').addEventListener('pointerdown', e => touch = [e.clientX, e.clientY]);
-  $('board').addEventListener('pointerup', e => {
-    if (!touch || timer) return;
-    const dx = e.clientX - touch[0], dy = e.clientY - touch[1];
-    if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) play(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3));
-  });
+  async function start() {
+    $('status').textContent = 'Loading Python…';
+    const pyodide = await loadPyodide();
+    pyodide.FS.writeFile('game.py', await (await fetch('game.py')).text());
+    const w = await fetch('weights.bin');
+    if (w.ok) pyodide.FS.writeFile('weights.bin', new Uint8Array(await w.arrayBuffer()));
+    pyodide.runPython(GLUE);
+    const g = name => pyodide.globals.get(name);
+    py = { new_game: g('new_game'), play: g('play'), bot_dir: g('bot_dir'), state: g('state') };
 
-  fetch('weights.bin').then(r => r.ok ? r.arrayBuffer() : Promise.reject())
-    .then(buf => { W.set(new Float32Array(buf)); $('bot').disabled = false; })
-    .catch(() => $('status').textContent = 'No weights.bin: run "node train.js" and serve over http to enable the bot.');
-  newGame();
+    $('bot').onclick = () => timer ? stopBot() : ($('bot').textContent = 'Stop bot', botStep());
+    $('new').onclick = newGame;
+    const KEYS = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, a: 0, d: 1, w: 2, s: 3 };
+    addEventListener('keydown', e => {
+      if (e.key in KEYS && !timer) { e.preventDefault(); play(KEYS[e.key]); }
+    });
+    let touch;
+    $('board').addEventListener('pointerdown', e => touch = [e.clientX, e.clientY]);
+    $('board').addEventListener('pointerup', e => {
+      if (!touch || timer) return;
+      const dx = e.clientX - touch[0], dy = e.clientY - touch[1];
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) play(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3));
+    });
+
+    $('new').disabled = false;
+    $('bot').disabled = !w.ok;
+    $('status').textContent = w.ok ? 'Arrow keys or swipe to play.' : 'No weights.bin: run "python train.py" to enable the bot.';
+    newGame();
+  }
+  start().catch(e => $('status').textContent = 'Failed to load Python: ' + e);
 </script>
 </body>
 </html>
