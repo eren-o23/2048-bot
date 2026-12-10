@@ -9,18 +9,19 @@ I've sunk more hours into 2048 than I'd like to admit, and at some point I start
 The bot learned by playing 200,000 games against itself, which took about four and a half minutes on my laptop. After that:
 
 - **Playing on instinct alone**, it reaches the 2048 tile in about 91% of games.
-- **Thinking one move ahead** (what the web page does), that jumps to 99.5%.
+- **Thinking one move ahead**, that jumps to 99.5%.
 - **Thinking two moves ahead**, it made 2048 in all 1,000 test games, got to 8192 in 63% of them, and made its first 16384.
 
 | How it plays | Reaches 2048 | Reaches 4096 | Reaches 8192 | Average score |
 |---|---|---|---|---|
 | Instinct only | 90.7% | 58.3% | 0.9% | 50,500 |
-| One move ahead (web page) | 99.5% | 93.4% | 24.1% | 83,200 |
+| One move ahead | 99.5% | 93.4% | 24.1% | 83,200 |
+| Web page: two ahead when crowded | 99.9% | 97.5% | 56.1% | 109,400 |
 | Two moves ahead | 100% | 98.9% | 63.2% | 116,900 |
 
 Each row is 1,000 games. Even with that 100%, a perfect record isn't really guaranteed, because sometimes the tiles just land badly and no strategy saves you. Anyone who's played knows the feeling.
 
-The two-moves-ahead version is too slow for the browser (about a second per move), so the page sticks with one move.
+Always looking two moves ahead is too slow for the browser, so the web page uses a mix. It looks two ahead only when the board gets crowded (4 or fewer empty spaces), which is when mistakes hurt most, and one ahead otherwise. That averages about 50 ms per move in Chrome and plays nearly as well as the full version. The thinking happens in a background thread, so the page never freezes.
 
 ## How it works, briefly
 
@@ -55,4 +56,5 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 | `train.py` | Self-play training |
 | `evaluate.py` | Measures how often the bot wins |
 | `index.html` | The web page |
+| `worker.js` | Runs the Python bot in the background for the page |
 | `weights.bin` | The trained bot (1.3 MB) |

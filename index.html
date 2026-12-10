@@ -62,6 +62,7 @@
   .read.best .arrow { background: var(--signal); border-radius: 4px; padding: 2px 5px; }
   .read.blocked { opacity: .45; }
   .compass.quiet .read { visibility: hidden; }
+  .compass.thinking .read { opacity: .5; }
 
   .board {
     grid-area: 2 / 2; position: relative; container-type: inline-size;
@@ -153,55 +154,20 @@
   </aside>
 
   <section class="about">
-    <p class="note">The marks on each side show how the bot rates that move, looking one move ahead. The yellow one is its pick. It reaches the 2048 tile in about 99 games out of 100.</p>
+    <p class="note">The marks on each side show how the bot rates that move. It looks one move ahead, or two when the board gets crowded. The yellow one is its pick. In testing it reached the 2048 tile in 999 games out of 1,000, and 8192 in more than half.</p>
     <p class="note"><a href="https://github.com/eren-o23/2048-bot">Source and training code on GitHub</a></p>
   </section>
 </main>
-<script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
 <script>
-  // Game and bot run in Python (game.py) via Pyodide; this script only draws and handles input.
-  const GLUE = `
-import game
-from array import array
-try:
-    W = array('f')
-    W.frombytes(open('weights.bin', 'rb').read())
-except OSError:
-    W = None
-b = score = moves = 0
-
-def new_game():
-    global b, score, moves
-    b, score, moves = game.spawn(game.spawn(0)), 0, 0
-
-def play(d):
-    global b, score, moves
-    a, s = game.move(b, d)
-    if a == b:
-        return False
-    b, score, moves = game.spawn(a), score + s, moves + 1
-    return True
-
-def advice():
-    # ponytail: 1-move expectimax (~99% reach 2048, ~10-30 ms/move); depth 2 hits 99.8% but takes ~1 s/move in-browser
-    if W is None:
-        return None
-    out = []
-    for d in range(4):
-        a, s = game.move(b, d)
-        out.append(None if a == b else s + game.expect(W, a, 1))
-    return out
-
-def state():
-    return game.cells(b), score, moves
-`;
+  // The game and bot run in Python inside worker.js; this script draws and handles input.
   const $ = id => document.getElementById(id);
   const cells = Array.from({ length: 16 }, () => $('board').insertBefore(document.createElement('div'), $('over')));
   cells.forEach(c => c.className = 'cell');
   const reads = [0, 1, 2, 3].map(d => document.querySelector(`.read[data-d="${d}"]`));
   const NAMES = ['Left', 'Right', 'Up', 'Down'];
   const fmt = n => Math.round(n).toLocaleString('en-US');
-  let py, timer = null, pick = -1, prev = [];
+  const worker = new Worker('worker.js');
+  let timer = null, pick = -1, prev = [], busy = true, slow;
 
   // Tiles walk an OKLCH ramp: pale blue (2) -> indigo -> magenta (32768). Width narrows as digits grow.
   function paint(cell, e) {
@@ -215,9 +181,7 @@ def state():
     cell.style.fontSize = ['', '11cqi', '10cqi', '8.5cqi', '7cqi', '5.8cqi'][digits];
   }
 
-  function render() {
-    const s = py.state(), [tiles, score, moves] = s.toJs();
-    s.destroy();
+  function render({ tiles, score, moves, vals }) {
     tiles.forEach((e, i) => {
       paint(cells[i], e);
       if (e && e !== prev[i]) { cells[i].classList.remove('pop'); void cells[i].offsetWidth; cells[i].classList.add('pop'); }
@@ -227,8 +191,6 @@ def state():
     $('moves').textContent = fmt(moves);
     $('top').textContent = Math.max(...tiles) ? fmt(2 ** Math.max(...tiles)) : '–';
 
-    const a = py.advice(), vals = a ? a.toJs() : null;
-    a?.destroy();
     pick = -1;
     if (vals) {
       const legal = vals.map((v, d) => v == null ? null : d).filter(d => d != null);
@@ -249,52 +211,58 @@ def state():
     if (over) { $('final').textContent = `Final score ${fmt(score)}`; stopBot(); }
   }
 
-  const play = d => py.play(d) && render();
-  function newGame() { stopBot(); py.new_game(); prev = []; render(); }
+  function send(msg) {
+    busy = true;
+    slow = setTimeout(() => $('compass').classList.add('thinking'), 150);
+    worker.postMessage(msg);
+  }
+  const play = d => { if (!busy) send({ cmd: 'play', d }); };
+  const newGame = () => { stopBot(); prev = []; send({ cmd: 'new' }); };
   function stopBot() { clearTimeout(timer); timer = null; $('bot').textContent = 'Watch the bot'; }
-  function botStep() {
-    if (pick < 0) return stopBot();
-    play(pick);
+  function botStep() { if (pick < 0) stopBot(); else send({ cmd: 'play', d: pick }); }
+
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'error') {
+      $('status').textContent = `Python didn't load (${data.message}). Check your connection and reload the page.`;
+      return;
+    }
+    if (data.type === 'ready') {
+      $('new').disabled = false;
+      $('bot').disabled = !data.bot;
+      $('compass').classList.toggle('quiet', !data.bot);
+      $('status').textContent = data.bot ? 'Use the arrow keys or swipe on the board to play.'
+        : 'The bot is off because weights.bin is missing. Run "python train.py" to create it.';
+      busy = false;
+      return newGame();
+    }
+    clearTimeout(slow);
+    $('compass').classList.remove('thinking');
+    busy = false;
+    if (data.type === 'state') render(data);
     if (timer !== null) timer = setTimeout(botStep, 500 - $('speed').value);
-  }
+  };
+  worker.onerror = e => $('status').textContent = `Python didn't load (${e.message}). Check your connection and reload the page.`;
+  worker.postMessage({ cmd: 'init' });
 
-  async function start() {
-    const pyodide = await loadPyodide();
-    pyodide.FS.writeFile('game.py', await (await fetch('game.py')).text());
-    const w = await fetch('weights.bin');
-    if (w.ok) pyodide.FS.writeFile('weights.bin', new Uint8Array(await w.arrayBuffer()));
-    pyodide.runPython(GLUE);
-    const g = name => pyodide.globals.get(name);
-    py = { new_game: g('new_game'), play: g('play'), advice: g('advice'), state: g('state') };
-
-    $('bot').onclick = () => {
-      if (timer !== null) return stopBot();
-      $('bot').textContent = 'Pause the bot';
-      timer = 0;
-      botStep();
-    };
-    $('new').onclick = $('again').onclick = newGame;
-    const KEYS = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, a: 0, d: 1, w: 2, s: 3 };
-    addEventListener('keydown', e => {
-      if (e.key in KEYS && timer === null && !e.target.matches('input')) { e.preventDefault(); play(KEYS[e.key]); }
-    });
-    let touch;
-    $('board').addEventListener('pointerdown', e => touch = [e.clientX, e.clientY]);
-    $('board').addEventListener('pointerup', e => {
-      if (!touch || timer !== null) return;
-      const dx = e.clientX - touch[0], dy = e.clientY - touch[1];
-      touch = null;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) play(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3));
-    });
-
-    $('new').disabled = false;
-    $('bot').disabled = !w.ok;
-    $('compass').classList.toggle('quiet', !w.ok);
-    $('status').textContent = w.ok ? 'Use the arrow keys or swipe on the board to play.'
-      : 'The bot is off because weights.bin is missing. Run "python train.py" to create it.';
-    newGame();
-  }
-  start().catch(e => $('status').textContent = `Python didn't load (${e.message}). Check your connection and reload the page.`);
+  $('bot').onclick = () => {
+    if (timer !== null) return stopBot();
+    $('bot').textContent = 'Pause the bot';
+    timer = 0;
+    if (!busy) botStep();
+  };
+  $('new').onclick = $('again').onclick = newGame;
+  const KEYS = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, a: 0, d: 1, w: 2, s: 3 };
+  addEventListener('keydown', e => {
+    if (e.key in KEYS && timer === null && !e.target.matches('input')) { e.preventDefault(); play(KEYS[e.key]); }
+  });
+  let touch;
+  $('board').addEventListener('pointerdown', e => touch = [e.clientX, e.clientY]);
+  $('board').addEventListener('pointerup', e => {
+    if (!touch || timer !== null) return;
+    const dx = e.clientX - touch[0], dy = e.clientY - touch[1];
+    touch = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) play(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3));
+  });
 </script>
 </body>
 </html>
