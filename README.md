@@ -23,6 +23,18 @@ Each row is 1,000 games. Even with that 100%, a perfect record isn't really guar
 
 Always looking two moves ahead is too slow for the browser, so the web page uses a mix. It looks two ahead only when the board gets crowded (4 or fewer empty spaces), which is when mistakes hurt most, and one ahead otherwise. That averages about 50 ms per move in Chrome and plays nearly as well as the full version. The thinking happens in a background thread, so the page never freezes.
 
+### A bigger brain (laptop only)
+
+Next I gave it bigger patterns: groups of 6 squares instead of 4. Its memory grows from 1.3 MB to 268 MB, which is too big for GitHub or a web page, so this version only lives on my laptop. It took about 2 hours 45 minutes to play a million training games, and it was worth it:
+
+| How it plays | Reaches 2048 | Reaches 8192 | Reaches 16384 | Reaches 32768 | Average score |
+|---|---|---|---|---|---|
+| Instinct only | 98.7% | 85.8% | 42.7% | 0% | 205,700 |
+| One move ahead | 99.5% | 96.8% | 77.7% | 0% | 290,900 |
+| Two moves ahead | 100% | 98.9% | 87.2% | 0.8% | 316,900 |
+
+On instinct alone it now beats the small bot thinking two moves ahead. And it made its first 32768 tiles: 8 of 1,000 games, which I didn't expect to see at all.
+
 ## How it works, briefly
 
 The bot doesn't know any 2048 strategy. Nobody told it "keep your big tile in the corner". It looks at small patterns on the board (rows, and 2×2 squares) and keeps a score for every arrangement of tiles in each one. It adds those up to judge how good a board is.
@@ -49,6 +61,8 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 .venv/bin/python evaluate.py 1000 0 1 2  # play 1,000 games at each lookahead depth
 .venv/bin/python test_game.py          # quick check that the game rules are right
 ```
+
+For the bigger 6-cell bot, add `--net 6` when training (it saves to `weights6.bin`) and `--weights weights6.bin` when evaluating. It needs about 1 GB of free memory and a couple of hours.
 
 | File | What's in it |
 |---|---|
