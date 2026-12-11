@@ -16,24 +16,27 @@ The bot learned by playing 200,000 games against itself, which took about four a
 |---|---|---|---|---|
 | Instinct only | 90.7% | 58.3% | 0.9% | 50,500 |
 | One move ahead | 99.5% | 93.4% | 24.1% | 83,200 |
-| Web page: two ahead when crowded | 99.9% | 97.5% | 56.1% | 109,400 |
+| Two ahead when crowded | 99.9% | 97.5% | 56.1% | 109,400 |
 | Two moves ahead | 100% | 98.9% | 63.2% | 116,900 |
 
 Each row is 1,000 games. Even with that 100%, a perfect record isn't really guaranteed, because sometimes the tiles just land badly and no strategy saves you. Anyone who's played knows the feeling.
 
-Always looking two moves ahead is too slow for the browser, so the web page uses a mix. It looks two ahead only when the board gets crowded (4 or fewer empty spaces), which is when mistakes hurt most, and one ahead otherwise. That averages about 50 ms per move in Chrome and plays nearly as well as the full version. The thinking happens in a background thread, so the page never freezes.
+Always looking two moves ahead is too slow for the browser, so the web page uses a mix. It looks two ahead only when the board gets crowded (4 or fewer empty spaces), which is when mistakes hurt most, and one ahead otherwise. That plays nearly as well as the full version.
 
-### A bigger brain (laptop only)
+### A bigger brain
 
-Next I gave it bigger patterns: groups of 6 squares instead of 4. Its memory grows from 1.3 MB to 268 MB, which is too big for GitHub or a web page, so this version only lives on my laptop. It took about 2 hours 45 minutes to play a million training games, and it was worth it:
+Next I gave it bigger patterns: groups of 6 squares instead of 4. Its memory grows from 1.3 MB to 268 MB. It took about 2 hours 45 minutes to play a million training games, and it was worth it:
 
 | How it plays | Reaches 2048 | Reaches 8192 | Reaches 16384 | Reaches 32768 | Average score |
 |---|---|---|---|---|---|
 | Instinct only | 98.7% | 85.8% | 42.7% | 0% | 205,700 |
 | One move ahead | 99.5% | 96.8% | 77.7% | 0% | 290,900 |
 | Two moves ahead | 100% | 98.9% | 87.2% | 0.8% | 316,900 |
+| Web page (squeezed, two ahead when crowded) | 98.6% | 93.9% | 77.0% | 0.4% | 286,100 |
 
 On instinct alone it now beats the small bot thinking two moves ahead. And it made its first 32768 tiles: 8 of 1,000 games, which I didn't expect to see at all.
+
+This is the bot on the web page now. 268 MB is a lot to download, so I squeezed it: each score gets rounded to fewer digits and the whole lot is compressed, which brings it down to 43 MB without making it play noticeably worse. (Squeezing harder, to 31 MB, made it fall apart: it went from reaching 16384 in 3 games out of 4 to 1 in 25.) You can play while it downloads, and your browser keeps a copy for next time. In Chrome on my laptop it thinks for about 30 ms per move, in a background thread, so the page never freezes. It does take a few hundred MB of memory, so older phones might struggle.
 
 Two more experiments, both less exciting than I hoped:
 
@@ -67,7 +70,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 .venv/bin/python test_game.py          # quick check that the game rules are right
 ```
 
-For the bigger 6-cell bot, add `--net 6` when training (it saves to `weights6.bin`) and `--weights weights6.bin` when evaluating. It needs about 1 GB of free memory and a couple of hours.
+For the bigger 6-cell bot, add `--net 6` when training (it saves to `weights6.bin`) and `--weights weights6.bin` when evaluating. It needs about 1 GB of free memory and a couple of hours. Then `.venv/bin/python pack.py` squeezes it into `weights6.bin.gz` for the web page.
 
 | File | What's in it |
 |---|---|
@@ -76,4 +79,6 @@ For the bigger 6-cell bot, add `--net 6` when training (it saves to `weights6.bi
 | `evaluate.py` | Measures how often the bot wins |
 | `index.html` | The web page |
 | `worker.js` | Runs the Python bot in the background for the page |
-| `weights.bin` | The trained bot (1.3 MB) |
+| `pack.py` | Squeezes the big bot down for the web page |
+| `weights6.bin.gz` | The big bot the web page uses (43 MB) |
+| `weights.bin` | The small bot (1.3 MB), what training and testing use unless you say otherwise |

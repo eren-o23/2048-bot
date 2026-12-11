@@ -121,7 +121,7 @@
 <main>
   <section>
     <h1>2048</h1>
-    <p class="lead">A bot that learned 2048 by playing itself 200,000 times. Watch it play, or play yourself and check its advice around the board.</p>
+    <p class="lead">A bot that learned 2048 by playing itself a million times. Watch it play, or play yourself and check its advice around the board.</p>
   </section>
 
 
@@ -154,7 +154,7 @@
   </aside>
 
   <section class="about">
-    <p class="note">The marks on each side show how the bot rates that move. It looks one move ahead, or two when the board gets crowded. The yellow one is its pick. In testing it reached the 2048 tile in 999 games out of 1,000, and 8192 in more than half.</p>
+    <p class="note">The marks on each side show how the bot rates that move. It looks one move ahead, or two when the board gets crowded. The yellow one is its pick. In testing it reached the 2048 tile in 986 games out of 1,000, 16384 in about three out of four, and 32768 four times.</p>
     <p class="note"><a href="https://github.com/eren-o23/2048-bot">Source and training code on GitHub</a></p>
   </section>
 </main>
@@ -181,7 +181,7 @@
     cell.style.fontSize = ['', '11cqi', '10cqi', '8.5cqi', '7cqi', '5.8cqi'][digits];
   }
 
-  function render({ tiles, score, moves, vals }) {
+  function render({ tiles, score, moves, vals, over }) {
     tiles.forEach((e, i) => {
       paint(cells[i], e);
       if (e && e !== prev[i]) { cells[i].classList.remove('pop'); void cells[i].offsetWidth; cells[i].classList.add('pop'); }
@@ -206,7 +206,6 @@
           : `${NAMES[d]}: rated ${fmt(best - v)} points below the best move`;
       });
     }
-    const over = vals ? pick < 0 : false;
     $('over').classList.toggle('show', over);
     if (over) { $('final').textContent = `Final score ${fmt(score)}`; stopBot(); }
   }
@@ -228,12 +227,24 @@
     }
     if (data.type === 'ready') {
       $('new').disabled = false;
-      $('bot').disabled = !data.bot;
-      $('compass').classList.toggle('quiet', !data.bot);
-      $('status').textContent = data.bot ? 'Use the arrow keys or swipe on the board to play.'
-        : 'The bot is off because weights.bin is missing. Run "python train.py" to create it.';
+      $('status').textContent = 'Downloading the bot (43 MB). You can play while you wait.';
       busy = false;
       return newGame();
+    }
+    if (data.type === 'progress') {
+      $('status').textContent = data.pct >= 0 ? `Downloading the bot: ${data.pct}% of 43 MB. You can play while you wait.`
+        : `Downloading the bot: ${data.mb.toFixed(0)} of 43 MB. You can play while you wait.`;
+      return;
+    }
+    if (data.type === 'bot') {
+      if (!data.ok) {
+        $('status').textContent = `The bot didn't download (${data.message}). You can still play; reload the page to try again.`;
+        return;
+      }
+      $('bot').disabled = false;
+      $('compass').classList.remove('quiet');
+      $('status').textContent = 'Use the arrow keys or swipe on the board to play.';
+      return worker.postMessage({ cmd: 'look' });  // show its ratings for the current board
     }
     clearTimeout(slow);
     $('compass').classList.remove('thinking');
