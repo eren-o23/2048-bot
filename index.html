@@ -166,7 +166,7 @@
   const reads = [0, 1, 2, 3].map(d => document.querySelector(`.read[data-d="${d}"]`));
   const NAMES = ['Left', 'Right', 'Up', 'Down'];
   const fmt = n => Math.round(n).toLocaleString('en-US');
-  const worker = new Worker('worker.js');
+  const worker = new Worker('worker.js?v=2');  // bump when worker.js changes, so a cached old copy isn't paired with this page
   let timer = null, pick = -1, prev = [], busy = true, slow;
 
   // Tiles walk an OKLCH ramp: pale blue (2) -> indigo -> magenta (32768). Width narrows as digits grow.
@@ -206,7 +206,7 @@
           : `${NAMES[d]}: rated ${fmt(best - v)} points below the best move`;
       });
     }
-    $('over').classList.toggle('show', over);
+    $('over').classList.toggle('show', over === true);  // toggle(x, undefined) would flip it
     if (over) { $('final').textContent = `Final score ${fmt(score)}`; stopBot(); }
   }
 
