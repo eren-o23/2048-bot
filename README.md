@@ -35,6 +35,11 @@ Next I gave it bigger patterns: groups of 6 squares instead of 4. Its memory gro
 
 On instinct alone it now beats the small bot thinking two moves ahead. And it made its first 32768 tiles: 8 of 1,000 games, which I didn't expect to see at all.
 
+Two more experiments, both less exciting than I hoped:
+
+- **A second brain for the endgame.** Once a 16384 tile shows up the board looks very different, so I gave the bot a separate set of scores for those boards and trained it for another 300,000 games (4 hours). Thinking two moves ahead, it reached 16384 in 89.8% of games (up from 87.2%) and averaged 324,100. That's better, but part of it is probably just the extra training, and 32768 stayed rare (4 games in 1,000).
+- **Thinking three moves ahead.** To keep this fast enough, the bot only imagines a 2 appearing after the first move, never a 4. That shortcut turned out to cost more than the extra move was worth: 79.7% reached 16384, worse than two moves ahead, and the 1,000 games took over an hour and a half. Two moves ahead is the sweet spot.
+
 ## How it works, briefly
 
 The bot doesn't know any 2048 strategy. Nobody told it "keep your big tile in the corner". It looks at small patterns on the board (rows, and 2×2 squares) and keeps a score for every arrangement of tiles in each one. It adds those up to judge how good a board is.
